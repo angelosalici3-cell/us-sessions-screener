@@ -54,6 +54,27 @@
   tr.cur td{outline:1px solid var(--acc)}
   tbody tr{cursor:pointer}
   tbody tr:hover td{background:var(--panel2)}
+  .hb{font-size:10px;margin-left:4px;cursor:help}
+  .hb.s{color:var(--up)} .hb.d{color:var(--warn)} .hb.w{color:var(--down)} .hb.n{color:var(--mut)}
+  .badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--line);cursor:help}
+  .badge.s{color:var(--up);border-color:var(--up)} .badge.d{color:var(--warn);border-color:var(--warn)} .badge.w{color:var(--down);border-color:var(--down)}
+  .panel{margin:12px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+  .panel>h3{margin:0;padding:10px 14px;font-size:13px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .panel .body{padding:12px 14px}
+  .panel .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:10px}
+  .kpi{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 9px}
+  .kpi small{display:block;color:var(--mut);font-size:11px}
+  .kpi b{font-size:14px}
+  .ask{display:flex;gap:8px;margin-top:10px}
+  .ask input{flex:1}
+  #ai{margin-top:10px;white-space:pre-wrap;line-height:1.5;font-size:13px;max-height:560px;overflow:auto}
+  #ai h4{margin:10px 0 4px;font-size:13px;color:var(--acc)}
+  #ai ul{margin:4px 0 4px 18px;padding:0}
+  .note{color:var(--mut);font-size:11px;margin-top:8px}
+  .modal{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;z-index:20}
+  .modal[hidden]{display:none}
+  .modal .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(480px,92vw)}
+  .modal h3{margin:0 0 6px}
   .empty{margin:60px auto;max-width:560px;text-align:center;color:var(--mut)}
   .empty h2{color:var(--text)}
   .empty code{background:var(--panel2);padding:2px 6px;border-radius:4px;color:var(--text)}
@@ -67,6 +88,7 @@
   <span class="sub" id="status">Nessun dato caricato</span>
   <span style="flex:1"></span>
   <button class="btn primary" id="btnLoad">Carica CSV</button>
+  <button class="btn" id="btnCfg" title="Chiave API e modello Gemini">⚙ Gemini</button>
   <button class="btn" id="btnDemo" title="Dati sintetici generati a caso, solo per provare l'interfaccia">Dati demo</button>
   <input type="file" id="file" accept=".csv,text/csv" multiple hidden>
 </header>
@@ -96,6 +118,7 @@
         <div><label for="minVol">Vol. regular min.</label><input id="minVol" type="number" min="0" step="100000" value="0"></div>
         <div><label for="minPx">Prezzo min. ($)</label><input id="minPx" type="number" min="0" step="1" value="0"></div>
       </div>
+      <label style="display:flex;align-items:center;gap:6px;margin-top:10px"><input type="checkbox" id="onlySolid"> Solo aziende finanziariamente solide <span id="fundState" style="color:var(--mut)"></span></label>
       <label for="search">Cerca ticker</label>
       <input id="search" placeholder="es. AAPL" autocomplete="off">
       <label for="sort">Ordina risultati per</label>
@@ -121,6 +144,8 @@
       <div class="toolbar">
         <span class="sym" id="curSym"></span>
         <span id="curInfo" class="sub" style="color:var(--mut)"></span>
+        <span id="health" class="badge" hidden></span>
+        <button class="btn primary" id="btnEntry" title="Analisi di ingresso con Gemini sul giorno selezionato">🤖 Analisi di ingresso</button>
         <span style="flex:1"></span>
         <label>Vista
           <select id="mode"><option value="single" selected>Candela unica (3 parti)</option><option value="three">Tre candele separate</option></select>
@@ -141,6 +166,19 @@
         <span><span class="dot" style="background:#f8514933;border:1px solid var(--down)"></span>Giorno che soddisfa il filtro</span>
         <span>Tasti ← → per cambiare titolo</span>
       </div>
+      <div class="panel" id="panel">
+        <h3>Analista (Gemini) · ricorrenze sulle grandi perdite <span class="sub" id="pInfo" style="color:var(--mut);font-weight:400"></span></h3>
+        <div class="body">
+          <div class="grid" id="kpis"></div>
+          <div class="tablewrap" style="padding:0;max-height:220px"><table id="evt"><thead><tr><th>Data evento</th><th>Perdita</th><th>Gap pre</th><th>AH</th><th>Vol rel.</th><th>+1g</th><th>+5g</th><th>+20g</th><th>Min 20g</th><th>Recupero</th></tr></thead><tbody></tbody></table></div>
+          <div class="ask">
+            <input id="q" placeholder="Fai una domanda su questo titolo (es. «quante volte ha recuperato entro 20 giorni?»)">
+            <button class="btn" id="btnAsk">Chiedi</button>
+          </div>
+          <div id="ai"></div>
+          <div class="note">Analisi automatica a scopo informativo: non è consulenza finanziaria né una raccomandazione di acquisto. Le risposte si basano solo sui dati caricati qui e possono contenere errori.</div>
+        </div>
+      </div>
       <div class="tablewrap">
         <table id="tbl">
           <thead><tr>
@@ -157,6 +195,15 @@
   </section>
 </main>
 
+<div class="modal" id="cfg" hidden><div class="box">
+  <h3>Impostazioni Gemini</h3>
+  <p class="sub" style="color:var(--mut);margin:0 0 8px">La chiave resta <b>solo nel tuo browser</b> (localStorage) e viene inviata soltanto a Google. Non è nel codice né nel repository.</p>
+  <label for="gKey">Chiave API (Google AI Studio)</label><input id="gKey" type="password" autocomplete="off" placeholder="AQ.… / AIza…">
+  <label for="gModel">Modello</label><input id="gModel" value="gemini-3.5-flash">
+  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="gSearch"> Usa Google Search per le notizie recenti (se disponibile)</label>
+  <p class="note">Consiglio: in AI Studio limita la chiave a questo sito (restrizione per referrer HTTP).</p>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" id="cfgCancel">Chiudi</button><button class="btn primary" id="cfgSave">Salva</button></div>
+</div></div>
 <script>
 "use strict";
 const SESS = ["premarket","regular","afterhours"];
@@ -211,7 +258,7 @@ function ingest(rows){
       m.ah  = d.afterhours && d.regular ? d.afterhours.c/d.regular.c-1 : null;
       m.tot = prev && last ? last.c/prev-1 : null;
       m.low = prev && lows.length ? Math.min(...lows)/prev-1 : null;
-      d.m = m;
+      d.m = m; d.prev = prev;
       if(d.regular) prev = d.regular.c;
     }
     DATA[sym] = {days};
@@ -226,6 +273,7 @@ function runFilter(){
   results=[];
   for(const sym in DATA){
     if(q && !sym.includes(q)) continue;
+    if($("onlySolid").checked && FUND && health(sym).label!=="Solida") continue;
     const days=DATA[sym].days, hits=[]; let worst=0, worstDate="";
     days.forEach((d,i)=>{
       if(from && d.date<from) return; if(to && d.date>to) return;
@@ -240,7 +288,7 @@ function runFilter(){
   results.sort((a,b)=> s==="count"? b.hits.length-a.hits.length : s==="recent"? (a.lastHit<b.lastHit?1:-1) : s==="sym"? (a.sym<b.sym?-1:1) : a.worst-b.worst);
   renderList();
   if(cur && !results.find(r=>r.sym===cur)) { /* keep showing it, just no hits */ }
-  updateHits(); draw(); renderTable();
+  updateHits(); draw(); renderTable(); renderPanel();
 }
 function renderList(){
   const el=$("list"); el.innerHTML="";
@@ -248,7 +296,7 @@ function renderList(){
   const frag=document.createDocumentFragment();
   for(const r of results.slice(0,500)){
     const it=document.createElement("div"); it.className="item"+(r.sym===cur?" sel":""); it.dataset.sym=r.sym;
-    it.innerHTML=`<span><b>${r.sym}</b> <small>${r.hits.length} gg</small></span><span class="neg">${fmtP(r.worst)} <small>${r.worstDate}</small></span>`;
+    it.innerHTML=`<span><b>${r.sym}</b>${hbadge(r.sym)} <small>${r.hits.length} gg</small></span><span class="neg">${fmtP(r.worst)} <small>${r.worstDate}</small></span>`;
     it.onclick=()=>select(r.sym, r.worstDate);
     frag.appendChild(it);
   }
@@ -271,7 +319,10 @@ function select(sym, centerDate){
   setEnd(end);
   document.querySelectorAll(".item").forEach(e=>e.classList.toggle("sel",e.dataset.sym===sym));
   const selEl=document.querySelector(".item.sel"); if(selEl) selEl.scrollIntoView({block:"nearest"});
-  renderTable(centerDate);
+  selDate=centerDate||defaultSel(sym); renderTable(selDate); renderHealth(); renderPanel();
+}
+function defaultSel(sym){
+  const days=DATA[sym].days, idx=[...hitSet]; return days[idx.length?Math.max(...idx):days.length-1].date;
 }
 function step(dir){
   if(!results.length) return;
@@ -381,6 +432,7 @@ function renderTable(focusDate){
   if(focusDate) highlightRow(focusDate);
 }
 function highlightRow(date){
+  if(selDate!==date){ selDate=date; if(typeof renderPanel==="function") renderPanel(true); }
   document.querySelectorAll("#tbl tr.cur").forEach(r=>r.classList.remove("cur"));
   const tr=document.querySelector(`#tbl tr[data-date="${date}"]`); if(tr){tr.classList.add("cur");}
 }
@@ -422,6 +474,175 @@ function demo(){
   });
   ingest(rows); afterLoad(); $("status").textContent+=" · DATI DEMO SINTETICI";
 }
+
+/* ---------- fondamentali, ricorrenze, analista Gemini ---------- */
+let FUND=null, selDate=null, chat={sym:null,contents:[]};
+const SYS_PROMPT = `Sei un data analyst azionario prudente. Rispondi in italiano.
+Regole:
+- Usa SOLO i dati forniti nel messaggio (prezzi per sessione, ricorrenze storiche calcolate, fondamentali). Non inventare numeri, notizie o date. Se un dato manca, dillo.
+- Le statistiche sono su campioni spesso piccoli: segnala sempre la numerosita' e i limiti (il passato non garantisce il futuro).
+- Distingui i fatti dai dati dalle tue ipotesi.
+- Non dare istruzioni perentorie e non promettere rendimenti: presenta scenari, condizioni e rischi. Non sei un consulente finanziario.
+- Se l'azienda NON risulta finanziariamente solida dai dati, dillo chiaramente e spiega perche' l'ipotesi "forte calo su azienda solida" non e' soddisfatta.
+Per la richiesta di "analisi di ingresso" usa queste sezioni (titoli ##): 1) Cosa e' successo nel giorno analizzato; 2) Solidita' finanziaria (dai dati); 3) Cosa dicono le ricorrenze storiche; 4) Ipotesi di ingresso (eventuale scaglionamento, livelli di riferimento tratti dai prezzi forniti, condizioni che la invaliderebbero, orizzonte); 5) Rischi e cosa non sappiamo (notizie, utili, macro non presenti nei dati); 6) Sintesi prudente in 2 righe. Massimo circa 400 parole.`;
+
+function fmtM(v){ if(v==null||isNaN(v)) return "n/d"; const a=Math.abs(v); return (v<0?"-":"")+(a>=1e12?(a/1e12).toFixed(2)+" tn":a>=1e9?(a/1e9).toFixed(2)+" mld":a>=1e6?(a/1e6).toFixed(0)+" mln":a.toFixed(0))+" $"; }
+function health(sym){
+  const f=FUND&&FUND[sym]; if(!f) return {label:"n/d",cls:"n",p:0,n:0,tests:[]};
+  const tests=[], add=(name,val,ok)=>{ if(val==null||isNaN(val)) return; tests.push({name,val,ok:ok(val)}); };
+  add("Cassa ≥ debito totale", f.cash!=null&&f.debt!=null? f.cash-f.debt : null, v=>v>=0);
+  add("Debito/Equity < 150%", f.debtToEquity, v=>v<150);
+  add("Current ratio ≥ 1,2", f.currentRatio, v=>v>=1.2);
+  add("Free cash flow > 0", f.fcf, v=>v>0);
+  add("Margine netto > 0", f.margin, v=>v>0);
+  add("Market cap ≥ 2 mld $", f.marketCap, v=>v>=2e9);
+  const n=tests.length, p=tests.filter(t=>t.ok).length, r=n?p/n:0;
+  const label=n<3?"n/d": r>=.75?"Solida": r>=.5?"Discreta":"Debole";
+  return {label,cls:{"Solida":"s","Discreta":"d","Debole":"w","n/d":"n"}[label],p,n,tests};
+}
+function healthText(sym){
+  const h=health(sym); if(h.label==="n/d") return "Fondamentali non disponibili";
+  return h.label+" ("+h.p+"/"+h.n+" criteri): "+h.tests.map(t=>(t.ok?"✓ ":"✗ ")+t.name).join(" · ");
+}
+function hbadge(sym){ const h=health(sym); return `<small class="hb ${h.cls}" title="${healthText(sym).replace(/"/g,"'")}">●</small>`; }
+function renderHealth(){
+  const el=$("health"); if(!cur||!FUND){ el.hidden=true; return; }
+  const h=health(cur); el.hidden=false; el.className="badge "+h.cls; el.textContent="Salute finanziaria: "+h.label; el.title=healthText(cur);
+}
+const med=a=>{ const x=a.filter(v=>v!=null&&!isNaN(v)).sort((p,q)=>p-q); if(!x.length) return null; const m=x.length>>1; return x.length%2?x[m]:(x[m-1]+x[m])/2; };
+const mean=a=>{ const x=a.filter(v=>v!=null&&!isNaN(v)); return x.length?x.reduce((p,q)=>p+q,0)/x.length:null; };
+const pct=(a,f)=>{ const x=a.filter(v=>v!=null&&!isNaN(v)); return x.length?x.filter(f).length/x.length:null; };
+
+function eventStats(sym){
+  const key=$("metric").value, thr=-Math.abs(+$("thr").value||5)/100, days=DATA[sym].days, ev=[];
+  days.forEach((d,i)=>{
+    const v=d.m[key]; if(v==null||v>thr||!d.regular) return;
+    const base=d.regular.c;
+    const fwd=n=>{ let k=i,c=0; while(c<n&&k<days.length-1){ k++; if(days[k].regular) c++; } return c<n?null:days[k].regular.c/base-1; };
+    let dd=null, minLow=Infinity, cnt=0;
+    for(let k=i+1;k<days.length&&cnt<20;k++){ cnt++; for(const s of SESS){ const b=days[k][s]; if(b) minLow=Math.min(minLow,b.l); } }
+    if(cnt>=1&&isFinite(minLow)) dd=minLow/base-1;
+    let rec=null, rc=0, recDone=false;
+    if(d.prev){ for(let k=i+1;k<days.length&&rc<60;k++){ if(!days[k].regular) continue; rc++; if(days[k].regular.c>=d.prev){ rec=rc; recDone=true; break; } } }
+    const win=days.slice(Math.max(0,i-20),i).map(x=>x.regular&&x.regular.v).filter(Boolean);
+    const avgV=win.length?win.reduce((a,b)=>a+b,0)/win.length:null;
+    ev.push({i,date:d.date,v,cc:d.m.cc,gap:d.m.gap,ah:d.m.ah,oc:d.m.oc,vrel:avgV?d.regular.v/avgV:null,r1:fwd(1),r5:fwd(5),r20:fwd(20),dd,rec,recDone,
+      enough60:(days.length-1-i)>=60});
+  });
+  const gaps=[]; for(let k=1;k<ev.length;k++) gaps.push(ev[k].i-ev[k-1].i);
+  const cluster=ev.filter((e,k)=>k>0&&e.i-ev[k-1].i<=10).length;
+  const eligible=ev.filter(e=>e.enough60), recovered=eligible.filter(e=>e.recDone);
+  return {key,thr,ev,n:ev.length,
+    r1:{med:med(ev.map(e=>e.r1)),pos:pct(ev.map(e=>e.r1),x=>x>0)},
+    r5:{med:med(ev.map(e=>e.r5)),pos:pct(ev.map(e=>e.r5),x=>x>0)},
+    r20:{med:med(ev.map(e=>e.r20)),pos:pct(ev.map(e=>e.r20),x=>x>0)},
+    dd:{med:med(ev.map(e=>e.dd))}, cluster, avgGap:mean(gaps),
+    recRate: eligible.length? recovered.length/eligible.length : null, recN:eligible.length, recMed:med(recovered.map(e=>e.rec))};
+}
+const f1=v=>v==null?"n/d":(v*100).toFixed(1)+"%";
+function renderPanel(light){
+  if(!cur) return;
+  const st=eventStats(cur), mname=$("metric").selectedOptions[0].textContent;
+  $("pInfo").textContent=`· soglia ${(st.thr*100).toFixed(1)}% su «${mname}» · giorno analizzato: ${selDate||"–"}`;
+  if(light) return;
+  const f=FUND&&FUND[cur];
+  const k=(l,v)=>`<div class="kpi"><small>${l}</small><b>${v}</b></div>`;
+  $("kpis").innerHTML=[
+    k("Eventi di forte perdita",st.n), k("Recupero a +1g (mediana)",f1(st.r1.med)+" · "+f1(st.r1.pos)+" positivi"),
+    k("A +5g (mediana)",f1(st.r5.med)+" · "+f1(st.r5.pos)+" positivi"), k("A +20g (mediana)",f1(st.r20.med)+" · "+f1(st.r20.pos)+" positivi"),
+    k("Ulteriore minimo entro 20g",f1(st.dd.med)), k("Tornato al livello pre-crollo (≤60g)",st.recRate==null?"n/d":f1(st.recRate)+" su "+st.recN),
+    k("Eventi a grappolo (≤10g)",st.cluster), k("Salute finanziaria",health(cur).label),
+    f?k("Cassa / Debito",fmtM(f.cash)+" / "+fmtM(f.debt)):"", f?k("Settore",f.sector||"n/d"):""
+  ].join("");
+  $("evt").querySelector("tbody").innerHTML=st.ev.slice().reverse().slice(0,40).map(e=>`<tr data-date="${e.date}"><td>${e.date}</td><td class="${cls(e.v)}">${fmtP(e.v)}</td><td class="${cls(e.gap)}">${fmtP(e.gap)}</td><td class="${cls(e.ah)}">${fmtP(e.ah)}</td><td>${e.vrel?e.vrel.toFixed(1)+"×":"–"}</td><td class="${cls(e.r1)}">${fmtP(e.r1)}</td><td class="${cls(e.r5)}">${fmtP(e.r5)}</td><td class="${cls(e.r20)}">${fmtP(e.r20)}</td><td class="${cls(e.dd)}">${fmtP(e.dd)}</td><td>${e.rec?e.rec+" gg":e.enough60?"no (60g)":"in corso"}</td></tr>`).join("")||`<tr><td colspan="10" style="text-align:center;color:var(--mut)">Nessun evento con questa soglia</td></tr>`;
+  $("evt").querySelector("tbody").onclick=e=>{ const tr=e.target.closest("tr"); if(!tr||!tr.dataset.date) return; const days=DATA[cur].days, i=days.findIndex(d=>d.date===tr.dataset.date); selDate=tr.dataset.date; setEnd(Math.min(days.length,i+Math.ceil(+$("win").value/2))); highlightRow(tr.dataset.date); renderPanel(true); };
+}
+
+function buildContext(sym){
+  const days=DATA[sym].days, st=eventStats(sym), f=FUND&&FUND[sym], mname=$("metric").selectedOptions[0].textContent;
+  const si=Math.max(0,days.findIndex(d=>d.date===selDate)), sd=days[si];
+  const bar=b=>b?`O ${b.o.toFixed(2)} H ${b.h.toFixed(2)} L ${b.l.toFixed(2)} C ${b.c.toFixed(2)} Vol ${Math.round(b.v)}`:"n/d";
+  const L=[];
+  L.push(`TITOLO: ${sym}${f&&f.name?" – "+f.name:""}${f&&f.sector?" ("+f.sector+" / "+(f.industry||"")+")":""}`);
+  L.push(`DATI DISPONIBILI: ${days.length} giorni, da ${days[0].date} a ${days[days.length-1].date}. Sessioni (ora NY): premarket 4:00–9:30, regular 9:30–16:00, after-hours 16:00–20:00.`);
+  if(f){ L.push(`FONDAMENTALI (Yahoo Finance, possono essere ritardati): market cap ${fmtM(f.marketCap)}; cassa ${fmtM(f.cash)}; debito totale ${fmtM(f.debt)}; debt/equity ${f.debtToEquity==null?"n/d":f.debtToEquity.toFixed(0)+"%"}; current ratio ${f.currentRatio==null?"n/d":f.currentRatio.toFixed(2)}; free cash flow ${fmtM(f.fcf)}; margine netto ${f.margin==null?"n/d":(f.margin*100).toFixed(1)+"%"}; ROE ${f.roe==null?"n/d":(f.roe*100).toFixed(1)+"%"}; P/E ${f.pe==null?"n/d":f.pe.toFixed(1)}; ricavi ${fmtM(f.revenue)}.`);
+    L.push(`VALUTAZIONE AUTOMATICA DI SOLIDITA': ${healthText(sym)}`); }
+  else L.push("FONDAMENTALI: non disponibili (file fundamentals.json assente): non puoi valutare la solidita' finanziaria.");
+  L.push(`GIORNO ANALIZZATO ${sd.date}: premarket [${bar(sd.premarket)}]; regular [${bar(sd.regular)}]; after-hours [${bar(sd.afterhours)}]. Chiusura precedente ${sd.prev?sd.prev.toFixed(2):"n/d"}. Variazioni: chiusura/chiusura ${fmtP(sd.m.cc)}, apertura→chiusura ${fmtP(sd.m.oc)}, premarket vs chiusura prec. ${fmtP(sd.m.gap)}, after-hours ${fmtP(sd.m.ah)}, minimo giorno vs chiusura prec. ${fmtP(sd.m.low)}.`);
+  const hi=Math.max(...days.map(d=>d.regular?d.regular.h:0)), lo=Math.min(...days.filter(d=>d.regular).map(d=>d.regular.l)), last=days[days.length-1].regular;
+  if(last) L.push(`CONTESTO PREZZO: ultima chiusura regular ${last.c.toFixed(2)}; massimo regular nel periodo ${hi.toFixed(2)} (${((last.c/hi-1)*100).toFixed(1)}% dall'ultima chiusura); minimo ${lo.toFixed(2)}.`);
+  L.push(`ULTIME 15 SESSIONI REGULAR: `+days.slice(-15).filter(d=>d.regular).map(d=>`${d.date.slice(5)} ${d.regular.c.toFixed(2)} (${fmtP(d.m.cc)})`).join("; "));
+  L.push(`RICORRENZE sulle grandi perdite (misura: ${mname}, soglia ${(st.thr*100).toFixed(1)}%): ${st.n} eventi. Dopo l'evento, rispetto alla chiusura regular del giorno: +1g mediana ${f1(st.r1.med)} (positivi ${f1(st.r1.pos)}); +5g mediana ${f1(st.r5.med)} (positivi ${f1(st.r5.pos)}); +20g mediana ${f1(st.r20.med)} (positivi ${f1(st.r20.pos)}). Ulteriore minimo entro 20g, mediana ${f1(st.dd.med)}. Tornato almeno alla chiusura precedente entro 60 sedute: ${st.recRate==null?"n/d":f1(st.recRate)+" su "+st.recN+" eventi valutabili"}${st.recMed?" (mediana "+st.recMed+" sedute)":""}. Eventi a grappolo (entro 10 sedute dal precedente): ${st.cluster}. Distanza media tra eventi: ${st.avgGap==null?"n/d":st.avgGap.toFixed(0)+" sedute"}.`);
+  L.push(`ELENCO EVENTI (più recenti per primi; r1/r5/r20 = rendimenti successivi, dd = minimo entro 20g, rec = sedute per recuperare la chiusura precedente): `+st.ev.slice().reverse().slice(0,25).map(e=>`${e.date}: ${fmtP(e.v)}, gap pre ${fmtP(e.gap)}, AH ${fmtP(e.ah)}, vol ${e.vrel?e.vrel.toFixed(1)+"x":"n/d"}, r1 ${fmtP(e.r1)}, r5 ${fmtP(e.r5)}, r20 ${fmtP(e.r20)}, dd ${fmtP(e.dd)}, rec ${e.rec||(e.enough60?"no":"in corso")}`).join(" | "));
+  return L.join("\n");
+}
+
+function md(t){
+  const esc=t.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  const lines=esc.split("\n"); let out="", inList=false;
+  for(let ln of lines){
+    ln=ln.replace(/\*\*(.+?)\*\*/g,"<b>$1</b>");
+    const h=ln.match(/^#{1,4}\s+(.*)/), li=ln.match(/^\s*[-*•]\s+(.*)/);
+    if(li){ if(!inList){out+="<ul>";inList=true;} out+="<li>"+li[1]+"</li>"; continue; }
+    if(inList){out+="</ul>";inList=false;}
+    out+= h? "<h4>"+h[1]+"</h4>" : (ln.trim()? ln+"<br>" : "");
+  }
+  return out+(inList?"</ul>":"");
+}
+function cfgGet(k,d){ try{ return localStorage.getItem(k)||d; }catch(e){ return d; } }
+function cfgSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+async function callGemini(contents, useSearch){
+  const key=cfgGet("gk",""), model=cfgGet("gm","gemini-3.5-flash");
+  if(!key) throw new Error("Imposta prima la chiave API con il pulsante «⚙ Gemini».");
+  const body={systemInstruction:{parts:[{text:SYS_PROMPT}]},contents};
+  if(useSearch) body.tools=[{google_search:{}}];
+  const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+    {method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){ const msg=(j.error&&j.error.message)||("HTTP "+r.status); const e=new Error(msg); e.status=r.status; throw e; }
+  const parts=(j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[];
+  const text=parts.filter(p=>p.text&&!p.thought).map(p=>p.text).join("\n");
+  if(!text) throw new Error("Risposta vuota"+(j.promptFeedback?": "+JSON.stringify(j.promptFeedback):"")+(j.candidates&&j.candidates[0]&&j.candidates[0].finishReason?" ("+j.candidates[0].finishReason+")":""));
+  return text;
+}
+async function ask(kind){
+  if(!cur) return;
+  const out=$("ai"); const q=$("q").value.trim();
+  let userText;
+  if(kind==="entry"){
+    chat={sym:cur,contents:[]};
+    userText=buildContext(cur)+`\n\nRICHIESTA: analisi di ingresso sul giorno ${selDate}. Valuta se l'ipotesi "forte perdita su azienda finanziariamente solida" e' soddisfatta e, solo in tal caso, descrivi un'ipotesi di ingresso con scenari e rischi.`;
+  } else {
+    if(!q) return;
+    if(chat.sym!==cur||!chat.contents.length){ chat={sym:cur,contents:[]}; userText=buildContext(cur)+"\n\nDOMANDA: "+q; }
+    else userText=q;
+    $("q").value="";
+  }
+  chat.contents.push({role:"user",parts:[{text:userText}]});
+  out.innerHTML=(kind==="entry"?"":md(chat.contents.filter(c=>c.role==="model").map(c=>c.parts[0].text).slice(-1)[0]||"")+"<hr>")+"<i style='color:var(--mut)'>Gemini sta analizzando…</i>";
+  $("btnEntry").disabled=$("btnAsk").disabled=true;
+  try{
+    let text;
+    const wantSearch=cfgGet("gs","0")==="1";
+    try{ text=await callGemini(chat.contents,wantSearch); }
+    catch(e){ if(wantSearch&&e.status===400) text=await callGemini(chat.contents,false); else throw e; }
+    chat.contents.push({role:"model",parts:[{text}]});
+    out.innerHTML=(kind==="entry"?"":"<div style='color:var(--mut);margin-bottom:6px'>Domanda: "+(q||"").replace(/</g,"&lt;")+"</div>")+md(text);
+  }catch(e){
+    chat.contents.pop();
+    out.innerHTML="<span class='neg'>Errore: "+String(e.message).replace(/</g,"&lt;")+"</span>";
+  }finally{ $("btnEntry").disabled=$("btnAsk").disabled=false; }
+}
+$("btnEntry").onclick=()=>{ $("panel").scrollIntoView({behavior:"smooth",block:"start"}); ask("entry"); };
+$("btnAsk").onclick=()=>ask("q");
+$("q").addEventListener("keydown",e=>{ if(e.key==="Enter") ask("q"); });
+$("btnCfg").onclick=()=>{ $("gKey").value=cfgGet("gk",""); $("gModel").value=cfgGet("gm","gemini-3.5-flash"); $("gSearch").checked=cfgGet("gs","0")==="1"; $("cfg").hidden=false; };
+$("cfgCancel").onclick=()=>{ $("cfg").hidden=true; $("gKey").value=""; };
+$("cfgSave").onclick=()=>{ cfgSet("gk",$("gKey").value.trim()); cfgSet("gm",$("gModel").value.trim()||"gemini-3.5-flash"); cfgSet("gs",$("gSearch").checked?"1":"0"); $("gKey").value=""; $("cfg").hidden=true; };
+$("onlySolid").addEventListener("input",()=>{ if(Object.keys(DATA).length) runFilter(); });
+fetch("data/fundamentals.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{
+  if(j&&j.data){ FUND=j.data; $("fundState").textContent="(dati del "+(j.updated||"").slice(0,10)+")"; if(Object.keys(DATA).length){ runFilter(); renderHealth(); } }
+}).catch(()=>{});
 
 /* ---------- events ---------- */
 $("btnLoad").onclick=()=>$("file").click();

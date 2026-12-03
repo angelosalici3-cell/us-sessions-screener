@@ -1,0 +1,31 @@
+name: Aggiorna fondamentali (Yahoo)
+
+on:
+  schedule:
+    - cron: "0 4 * * 0"   # ogni domenica
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fundamentals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Scarica fondamentali
+        run: |
+          python scripts/get_universe.py tickers.txt tickers_universe.txt
+          python scripts/fundamentals.py tickers_universe.txt docs/data/fundamentals.json
+      - name: Commit
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add docs/data/fundamentals.json tickers_universe.txt
+          git diff --cached --quiet || git commit -m "Aggiorna fondamentali"
+          git push
