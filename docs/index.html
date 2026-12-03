@@ -68,6 +68,9 @@
   .ask{display:flex;gap:8px;margin-top:10px}
   .ask input{flex:1}
   #ai{margin-top:10px;white-space:pre-wrap;line-height:1.5;font-size:13px;max-height:560px;overflow:auto}
+  .hitem{display:flex;gap:8px;align-items:baseline;padding:6px 8px;border-bottom:1px solid var(--line);cursor:pointer;font-size:12px}
+  .hitem:hover{background:var(--panel2)} .hitem span.t{flex:1} .hitem small{color:var(--mut)}
+  .hitem .x{color:var(--mut);padding:0 6px} .hitem .x:hover{color:var(--down)}
   #ai h4{margin:10px 0 4px;font-size:13px;color:var(--acc)}
   #ai ul{margin:4px 0 4px 18px;padding:0}
   .note{color:var(--mut);font-size:11px;margin-top:8px}
@@ -176,6 +179,14 @@
             <button class="btn" id="btnAsk">Chiedi</button>
           </div>
           <div id="ai"></div>
+          <details id="histBox" open style="margin-top:12px"><summary style="cursor:pointer;color:var(--mut)">📚 Analisi salvate (<span id="histN">0</span>) · salvate in questo browser</summary>
+            <div class="row" style="margin:8px 0;align-items:center">
+              <select id="histScope"><option value="cur">Solo questo titolo</option><option value="all">Tutti i titoli</option></select>
+              <button class="btn" id="histExp">Esporta</button><button class="btn" id="histImp">Importa</button><button class="btn" id="histClr">Svuota</button>
+              <input type="file" id="histFile" accept=".json,application/json" hidden>
+            </div>
+            <div id="histList"></div>
+          </details>
           <div class="note">Analisi automatica a scopo informativo: non è consulenza finanziaria né una raccomandazione di acquisto. Le risposte si basano solo sui dati caricati qui e possono contenere errori.</div>
         </div>
       </div>
@@ -562,6 +573,7 @@ function renderPanel(light){
     f?k("Cassa / Debito",fmtM(f.cash)+" / "+fmtM(f.debt)):"", f?k("Settore",f.sector||"n/d"):""
   ].join("");
   $("evt").querySelector("tbody").innerHTML=st.ev.slice().reverse().slice(0,40).map(e=>`<tr data-date="${e.date}"><td>${e.date}</td><td class="${cls(e.v)}">${fmtP(e.v)}</td><td class="${cls(e.gap)}">${fmtP(e.gap)}</td><td class="${cls(e.ah)}">${fmtP(e.ah)}</td><td>${e.vrel?e.vrel.toFixed(1)+"×":"–"}</td><td class="${cls(e.r1)}">${fmtP(e.r1)}</td><td class="${cls(e.r5)}">${fmtP(e.r5)}</td><td class="${cls(e.r20)}">${fmtP(e.r20)}</td><td class="${cls(e.dd)}">${fmtP(e.dd)}</td><td>${e.rec?e.rec+" gg":e.enough60?"no (60g)":"in corso"}</td></tr>`).join("")||`<tr><td colspan="10" style="text-align:center;color:var(--mut)">Nessun evento con questa soglia</td></tr>`;
+  renderHist();
   $("evt").querySelector("tbody").onclick=e=>{ const tr=e.target.closest("tr"); if(!tr||!tr.dataset.date) return; const days=DATA[cur].days, i=days.findIndex(d=>d.date===tr.dataset.date); selDate=tr.dataset.date; setEnd(Math.min(days.length,i+Math.ceil(+$("win").value/2))); highlightRow(tr.dataset.date); renderPanel(true); };
 }
 
@@ -636,7 +648,7 @@ async function callGemini(contents, useSearch){
 let lastUsage="";
 async function ask(kind){
   if(!cur) return;
-  const out=$("ai"); const q=$("q").value.trim();
+  const out=$("ai"), symAsked=cur, dateAsked=selDate; const q=$("q").value.trim();
   let userText;
   if(kind==="entry"){
     chat={sym:cur,contents:[]};
@@ -657,11 +669,43 @@ async function ask(kind){
     catch(e){ if(wantSearch&&e.status===400) text=await callGemini(chat.contents,false); else throw e; }
     chat.contents.push({role:"model",parts:[{text}]});
     out.innerHTML=(kind==="entry"?"":"<div style='color:var(--mut);margin-bottom:6px'>Domanda: "+(q||"").replace(/</g,"&lt;")+"</div>")+md(text)+(lastUsage?"<div class='note'>"+lastUsage+"</div>":"");
+    addHist({id:Date.now(),ts:new Date().toISOString(),sym:symAsked,date:dateAsked,kind,q:kind==="entry"?"":q,text,model:cfgGet("gm","gemini-3.5-flash"),usage:lastUsage});
   }catch(e){
     chat.contents.pop();
     out.innerHTML="<span class='neg'>Errore: "+String(e.message).replace(/</g,"&lt;")+"</span>";
   }finally{ $("btnEntry").disabled=$("btnAsk").disabled=false; }
 }
+/* ---------- storico analisi (localStorage) ---------- */
+function histLoad(){ try{ const a=JSON.parse(localStorage.getItem("ai_hist")||"[]"); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
+function histStore(a){ try{ localStorage.setItem("ai_hist",JSON.stringify(a)); return true; }catch(e){ return false; } }
+function addHist(e){ const a=histLoad(); a.unshift(e); if(!histStore(a.slice(0,400))) $("ai").insertAdjacentHTML("beforeend","<div class='note neg'>Impossibile salvare l'analisi nello storico del browser (spazio pieno o archiviazione bloccata): usa Esporta.</div>"); renderHist(); }
+function renderHist(){
+  const all=histLoad(), scope=$("histScope").value, list=all.filter(e=>scope==="all"||e.sym===cur);
+  $("histN").textContent=all.length;
+  $("histList").innerHTML=list.map(e=>`<div class="hitem" data-id="${e.id}"><span class="t"><b>${e.sym}</b> · ${e.kind==="entry"?"Analisi di ingresso":"Domanda: "+String(e.q).replace(/</g,"&lt;").slice(0,70)} <small>giorno ${e.date||"–"}</small></span><small>${new Date(e.ts).toLocaleString("it-IT",{dateStyle:"short",timeStyle:"short"})}</small><span class="x" data-del="${e.id}" title="Elimina">✕</span></div>`).join("")||"<div class='note'>Nessuna analisi salvata.</div>";
+}
+$("histList").onclick=ev=>{
+  const del=ev.target.closest("[data-del]");
+  if(del){ histStore(histLoad().filter(e=>String(e.id)!==del.dataset.del)); renderHist(); return; }
+  const row=ev.target.closest(".hitem"); if(!row) return;
+  const e=histLoad().find(x=>String(x.id)===row.dataset.id); if(!e) return;
+  if(DATA[e.sym]){ select(e.sym,e.date); }
+  $("ai").innerHTML="<div class='note' style='margin:0 0 6px'>Analisi salvata il "+new Date(e.ts).toLocaleString("it-IT")+" · "+e.sym+" · giorno "+(e.date||"–")+" · modello "+(e.model||"?")+(e.kind==="entry"?"":" · domanda: "+String(e.q).replace(/</g,"&lt;"))+"</div>"+md(e.text)+(e.usage?"<div class='note'>"+e.usage+"</div>":"");
+  $("ai").scrollIntoView({behavior:"smooth",block:"nearest"});
+};
+$("histScope").onchange=renderHist;
+$("histClr").onclick=()=>{ if(histLoad().length && confirm("Eliminare tutte le analisi salvate in questo browser?")){ histStore([]); renderHist(); } };
+$("histExp").onclick=()=>{
+  const blob=new Blob([JSON.stringify(histLoad(),null,1)],{type:"application/json"}), a=document.createElement("a");
+  a.href=URL.createObjectURL(blob); a.download="analisi-gemini.json"; document.body.appendChild(a); a.click(); a.remove();
+};
+$("histImp").onclick=()=>$("histFile").click();
+$("histFile").onchange=async ev=>{
+  try{ const inc=JSON.parse(await ev.target.files[0].text()); const cur0=histLoad(), ids=new Set(cur0.map(e=>e.id));
+    histStore(cur0.concat(inc.filter(e=>e&&e.id&&e.text&&!ids.has(e.id))).sort((a,b)=>b.id-a.id)); renderHist(); }
+  catch(e){ alert("File non valido"); }
+  ev.target.value="";
+};
 $("btnEntry").onclick=()=>{ $("panel").scrollIntoView({behavior:"smooth",block:"start"}); ask("entry"); };
 $("btnAsk").onclick=()=>ask("q");
 $("btnCfg").onclick=()=>{ $("gKey").value=cfgGet("gk",""); $("gModel").value=cfgGet("gm","gemini-3.5-flash"); $("gSearch").checked=cfgGet("gs","0")==="1"; $("cfg").hidden=false; };
