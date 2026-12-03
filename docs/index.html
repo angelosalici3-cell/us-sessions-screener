@@ -76,7 +76,7 @@
   .note{color:var(--mut);font-size:11px;margin-top:8px}
   .modal{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;z-index:20}
   .modal[hidden]{display:none}
-  .modal .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(480px,92vw)}
+  .modal .box{max-height:92vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(480px,92vw)}
   .modal h3{margin:0 0 6px}
   .empty{margin:60px auto;max-width:560px;text-align:center;color:var(--mut)}
   .empty h2{color:var(--text)}
@@ -179,10 +179,10 @@
             <button class="btn" id="btnAsk">Chiedi</button>
           </div>
           <div id="ai"></div>
-          <details id="histBox" open style="margin-top:12px"><summary style="cursor:pointer;color:var(--mut)">📚 Analisi salvate (<span id="histN">0</span>) · salvate in questo browser</summary>
+          <details id="histBox" open style="margin-top:12px"><summary style="cursor:pointer;color:var(--mut)">📚 Analisi salvate (<span id="histN">0</span>) · 🌐 nel repository (di tutti) · 💾 solo in questo browser</summary>
             <div class="row" style="margin:8px 0;align-items:center">
               <select id="histScope"><option value="cur">Solo questo titolo</option><option value="all">Tutti i titoli</option></select>
-              <button class="btn" id="histExp">Esporta</button><button class="btn" id="histImp">Importa</button><button class="btn" id="histClr">Svuota</button>
+              <button class="btn" id="histPub" title="Pubblica nel repository le analisi salvate solo in questo browser">Pubblica locali</button><button class="btn" id="histExp">Esporta</button><button class="btn" id="histImp">Importa</button><button class="btn" id="histClr">Svuota</button>
               <input type="file" id="histFile" accept=".json,application/json" hidden>
             </div>
             <div id="histList"></div>
@@ -213,6 +213,11 @@
   <label for="gModel">Modello</label><input id="gModel" value="gemini-3.5-flash">
   <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="gSearch"> Usa Google Search per le notizie recenti (se disponibile)</label>
   <p class="note">Consiglio: in AI Studio limita la chiave a questo sito (restrizione per referrer HTTP).</p>
+  <h3 style="margin-top:14px">Salvataggio nel repository (condiviso)</h3>
+  <p class="note" style="margin-top:0">Le analisi finiscono in <code>docs/data/analyses.json</code> e le leggono tutti i visitatori. Per <b>scrivere</b> serve un token GitHub personale (solo tu): Settings → Developer settings → Fine-grained tokens → solo questo repository → <i>Contents: Read and write</i>. Resta nel tuo browser. Chi non ha il token può solo leggere.</p>
+  <label for="gToken">Token GitHub</label><input id="gToken" type="password" autocomplete="off" placeholder="github_pat_…">
+  <label for="gRepo">Repository (utente/nome)</label><input id="gRepo" placeholder="rilevato dall'indirizzo del sito">
+  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="gAuto"> Salva automaticamente ogni analisi nel repository</label>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" id="cfgCancel">Chiudi</button><button class="btn primary" id="cfgSave">Salva</button></div>
 </div></div>
 <script>
@@ -675,42 +680,105 @@ async function ask(kind){
     out.innerHTML="<span class='neg'>Errore: "+String(e.message).replace(/</g,"&lt;")+"</span>";
   }finally{ $("btnEntry").disabled=$("btnAsk").disabled=false; }
 }
-/* ---------- storico analisi (localStorage) ---------- */
+/* ---------- storico analisi: browser (localStorage) + repository condiviso ---------- */
+let REPOHIST=[];
 function histLoad(){ try{ const a=JSON.parse(localStorage.getItem("ai_hist")||"[]"); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
 function histStore(a){ try{ localStorage.setItem("ai_hist",JSON.stringify(a)); return true; }catch(e){ return false; } }
-function addHist(e){ const a=histLoad(); a.unshift(e); if(!histStore(a.slice(0,400))) $("ai").insertAdjacentHTML("beforeend","<div class='note neg'>Impossibile salvare l'analisi nello storico del browser (spazio pieno o archiviazione bloccata): usa Esporta.</div>"); renderHist(); }
-function renderHist(){
-  const all=histLoad(), scope=$("histScope").value, list=all.filter(e=>scope==="all"||e.sym===cur);
-  $("histN").textContent=all.length;
-  $("histList").innerHTML=list.map(e=>`<div class="hitem" data-id="${e.id}"><span class="t"><b>${e.sym}</b> · ${e.kind==="entry"?"Analisi di ingresso":"Domanda: "+String(e.q).replace(/</g,"&lt;").slice(0,70)} <small>giorno ${e.date||"–"}</small></span><small>${new Date(e.ts).toLocaleString("it-IT",{dateStyle:"short",timeStyle:"short"})}</small><span class="x" data-del="${e.id}" title="Elimina">✕</span></div>`).join("")||"<div class='note'>Nessuna analisi salvata.</div>";
+function histAll(){
+  const m=new Map(); for(const e of REPOHIST) m.set(String(e.id),Object.assign({},e,{shared:true}));
+  for(const e of histLoad()){ const k=String(e.id); if(m.has(k)) continue; m.set(k,e); }
+  return [...m.values()].sort((a,b)=>b.id-a.id);
 }
-$("histList").onclick=ev=>{
+function ghCfg(){
+  let repo=cfgGet("gr","");
+  if(!repo){ const m=location.hostname.match(/^(.+)\.github\.io$/), seg=location.pathname.split("/")[1]; if(m&&seg) repo=m[1]+"/"+seg; }
+  return {repo,token:cfgGet("gt",""),branch:"main",auto:cfgGet("ga","1")==="1"};
+}
+const b64dec=b=>new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g,"")),c=>c.charCodeAt(0)));
+function b64enc(str){ const by=new TextEncoder().encode(str); let bin=""; for(let i=0;i<by.length;i+=8000) bin+=String.fromCharCode.apply(null,by.subarray(i,i+8000)); return btoa(bin); }
+async function ghMutate(mutator,message){
+  const c=ghCfg(); if(!c.token||!c.repo) throw new Error("Token GitHub o repository non configurati (⚙ Gemini).");
+  const url=`https://api.github.com/repos/${c.repo}/contents/docs/data/analyses.json`, H={Authorization:"Bearer "+c.token,Accept:"application/vnd.github+json"};
+  for(let attempt=0;attempt<2;attempt++){
+    const r=await fetch(url+"?ref="+c.branch,{headers:H,cache:"no-store"});
+    let sha=null, list=[];
+    if(r.status===200){ const j=await r.json(); sha=j.sha; list=JSON.parse(b64dec(j.content)); }
+    else if(r.status!==404) throw new Error("GitHub: lettura fallita ("+r.status+")");
+    const next=mutator(Array.isArray(list)?list:[]);
+    const body={message,content:b64enc(JSON.stringify(next)),branch:c.branch}; if(sha) body.sha=sha;
+    const w=await fetch(url,{method:"PUT",headers:Object.assign({"Content-Type":"application/json"},H),body:JSON.stringify(body)});
+    if(w.ok){ REPOHIST=next; return next; }
+    if(w.status!==409&&w.status!==422) { const j=await w.json().catch(()=>({})); throw new Error("GitHub: scrittura fallita ("+w.status+") "+(j.message||"")); }
+  }
+  throw new Error("GitHub: conflitto di scrittura, riprova.");
+}
+async function publishEntries(entries,label){
+  const ids=new Set();
+  await ghMutate(list=>{ const have=new Set(list.map(e=>String(e.id))); const add=entries.filter(e=>!have.has(String(e.id))).map(e=>{const c=Object.assign({},e); delete c.shared; return c;}); add.forEach(e=>ids.add(e.id)); return list.concat(add).sort((a,b)=>b.id-a.id); },
+    "Analisi Gemini: "+(label||entries.map(e=>e.sym).join(", ")));
+  renderHist(); return ids.size;
+}
+async function unpublish(id){ await ghMutate(list=>list.filter(e=>String(e.id)!==String(id)),"Rimuovi analisi Gemini"); renderHist(); }
+function statusNote(html){ let n=$("histStatus"); if(!n){ $("ai").insertAdjacentHTML("beforeend","<div class='note' id='histStatus'></div>"); n=$("histStatus"); } n.innerHTML=html; }
+function addHist(e){
+  const a=histLoad(); a.unshift(e);
+  if(!histStore(a.slice(0,400))) $("ai").insertAdjacentHTML("beforeend","<div class='note neg'>Impossibile salvare nello storico del browser (spazio pieno o archiviazione bloccata).</div>");
+  renderHist();
+  const c=ghCfg();
+  if(c.token&&c.repo&&c.auto){
+    statusNote("Salvataggio nel repository…");
+    publishEntries([e]).then(()=>statusNote("✓ Salvata anche nel repository (visibile a tutti tra circa un minuto)"))
+      .catch(err=>statusNote("<span class='neg'>Non salvata nel repository: "+String(err.message).replace(/</g,"&lt;")+"</span>"));
+  }
+}
+function renderHist(){
+  const all=histAll(), scope=$("histScope").value, list=all.filter(e=>scope==="all"||e.sym===cur);
+  $("histN").textContent=all.length;
+  $("histList").innerHTML=list.map(e=>`<div class="hitem" data-id="${e.id}"><span class="t">${e.shared?"🌐":"💾"} <b>${e.sym}</b> · ${e.kind==="entry"?"Analisi di ingresso":"Domanda: "+String(e.q).replace(/</g,"&lt;").slice(0,70)} <small>giorno ${e.date||"–"}</small></span><small>${new Date(e.ts).toLocaleString("it-IT",{dateStyle:"short",timeStyle:"short"})}</small><span class="x" data-del="${e.id}" title="Elimina">✕</span></div>`).join("")||"<div class='note'>Nessuna analisi salvata.</div>";
+}
+$("histList").onclick=async ev=>{
   const del=ev.target.closest("[data-del]");
-  if(del){ histStore(histLoad().filter(e=>String(e.id)!==del.dataset.del)); renderHist(); return; }
+  if(del){
+    const id=del.dataset.del, e=histAll().find(x=>String(x.id)===id);
+    if(e&&e.shared){
+      if(!ghCfg().token){ alert("Questa analisi è nel repository condiviso: per eliminarla serve il token GitHub (⚙ Gemini)."); return; }
+      if(!confirm("Eliminare l'analisi dal repository (per tutti)?")) return;
+      try{ await unpublish(id); }catch(err){ alert(err.message); return; }
+    }
+    histStore(histLoad().filter(x=>String(x.id)!==id)); renderHist(); return;
+  }
   const row=ev.target.closest(".hitem"); if(!row) return;
-  const e=histLoad().find(x=>String(x.id)===row.dataset.id); if(!e) return;
+  const e=histAll().find(x=>String(x.id)===row.dataset.id); if(!e) return;
   if(DATA[e.sym]){ select(e.sym,e.date); }
-  $("ai").innerHTML="<div class='note' style='margin:0 0 6px'>Analisi salvata il "+new Date(e.ts).toLocaleString("it-IT")+" · "+e.sym+" · giorno "+(e.date||"–")+" · modello "+(e.model||"?")+(e.kind==="entry"?"":" · domanda: "+String(e.q).replace(/</g,"&lt;"))+"</div>"+md(e.text)+(e.usage?"<div class='note'>"+e.usage+"</div>":"");
+  $("ai").innerHTML="<div class='note' style='margin:0 0 6px'>Analisi "+(e.shared?"condivisa":"salvata")+" del "+new Date(e.ts).toLocaleString("it-IT")+" · "+e.sym+" · giorno "+(e.date||"–")+" · modello "+(e.model||"?")+(e.kind==="entry"?"":" · domanda: "+String(e.q).replace(/</g,"&lt;"))+"</div>"+md(e.text)+(e.usage?"<div class='note'>"+e.usage+"</div>":"");
   $("ai").scrollIntoView({behavior:"smooth",block:"nearest"});
 };
 $("histScope").onchange=renderHist;
-$("histClr").onclick=()=>{ if(histLoad().length && confirm("Eliminare tutte le analisi salvate in questo browser?")){ histStore([]); renderHist(); } };
+$("histClr").onclick=()=>{ if(histLoad().length && confirm("Eliminare tutte le analisi salvate in questo browser? (quelle nel repository restano)")){ histStore([]); renderHist(); } };
+$("histPub").onclick=async()=>{
+  const have=new Set(REPOHIST.map(e=>String(e.id))), todo=histLoad().filter(e=>!have.has(String(e.id)));
+  if(!todo.length){ statusNote("Niente da pubblicare: tutte le analisi locali sono già nel repository."); return; }
+  statusNote("Pubblico "+todo.length+" analisi…");
+  try{ const n=await publishEntries(todo,todo.length+" analisi"); statusNote("✓ Pubblicate "+n+" analisi nel repository."); }
+  catch(err){ statusNote("<span class='neg'>"+String(err.message).replace(/</g,"&lt;")+"</span>"); }
+};
 $("histExp").onclick=()=>{
-  const blob=new Blob([JSON.stringify(histLoad(),null,1)],{type:"application/json"}), a=document.createElement("a");
+  const blob=new Blob([JSON.stringify(histAll(),null,1)],{type:"application/json"}), a=document.createElement("a");
   a.href=URL.createObjectURL(blob); a.download="analisi-gemini.json"; document.body.appendChild(a); a.click(); a.remove();
 };
 $("histImp").onclick=()=>$("histFile").click();
 $("histFile").onchange=async ev=>{
-  try{ const inc=JSON.parse(await ev.target.files[0].text()); const cur0=histLoad(), ids=new Set(cur0.map(e=>e.id));
-    histStore(cur0.concat(inc.filter(e=>e&&e.id&&e.text&&!ids.has(e.id))).sort((a,b)=>b.id-a.id)); renderHist(); }
+  try{ const inc=JSON.parse(await ev.target.files[0].text()); const cur0=histLoad(), ids=new Set(cur0.map(e=>String(e.id)));
+    histStore(cur0.concat(inc.filter(e=>e&&e.id&&e.text&&!ids.has(String(e.id)))).sort((a,b)=>b.id-a.id)); renderHist(); }
   catch(e){ alert("File non valido"); }
   ev.target.value="";
 };
+fetch("data/analyses.json",{cache:"no-cache"}).then(r=>r.ok?r.json():[]).then(a=>{ if(Array.isArray(a)){ REPOHIST=a; renderHist(); } }).catch(()=>{});
 $("btnEntry").onclick=()=>{ $("panel").scrollIntoView({behavior:"smooth",block:"start"}); ask("entry"); };
 $("btnAsk").onclick=()=>ask("q");
-$("btnCfg").onclick=()=>{ $("gKey").value=cfgGet("gk",""); $("gModel").value=cfgGet("gm","gemini-3.5-flash"); $("gSearch").checked=cfgGet("gs","0")==="1"; $("cfg").hidden=false; };
-$("cfgCancel").onclick=()=>{ $("cfg").hidden=true; $("gKey").value=""; };
-$("cfgSave").onclick=()=>{ cfgSet("gk",$("gKey").value.trim()); cfgSet("gm",$("gModel").value.trim()||"gemini-3.5-flash"); cfgSet("gs",$("gSearch").checked?"1":"0"); $("gKey").value=""; $("cfg").hidden=true; };
+$("btnCfg").onclick=()=>{ $("gToken").value=cfgGet("gt",""); $("gRepo").value=cfgGet("gr",""); $("gAuto").checked=cfgGet("ga","1")==="1"; $("gKey").value=cfgGet("gk",""); $("gModel").value=cfgGet("gm","gemini-3.5-flash"); $("gSearch").checked=cfgGet("gs","0")==="1"; $("cfg").hidden=false; };
+$("cfgCancel").onclick=()=>{ $("cfg").hidden=true; $("gKey").value=""; $("gToken").value=""; };
+$("cfgSave").onclick=()=>{ cfgSet("gk",$("gKey").value.trim()); cfgSet("gm",$("gModel").value.trim()||"gemini-3.5-flash"); cfgSet("gs",$("gSearch").checked?"1":"0"); cfgSet("gt",$("gToken").value.trim()); cfgSet("gr",$("gRepo").value.trim()); cfgSet("ga",$("gAuto").checked?"1":"0"); $("gKey").value=""; $("gToken").value=""; $("cfg").hidden=true; };
 $("onlySolid").addEventListener("input",()=>{ if(Object.keys(DATA).length) runFilter(); });
 fetch("data/fundamentals.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{
   if(j&&j.data){ FUND=j.data; $("fundState").textContent="(dati del "+(j.updated||"").slice(0,10)+")"; if(Object.keys(DATA).length){ runFilter(); renderHealth(); } }
