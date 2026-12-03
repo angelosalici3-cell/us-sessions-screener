@@ -1,6 +1,2 @@
-AAPL
-TSLA
-NVDA
-AMD
-META
-AMZN
+# Ticker EXTRA da aggiungere a S&P 500 e Nasdaq-100 (uno per riga, # = commento)
+# Gli indici vengono scaricati in automatico dal workflow; qui metti solo quello che ti serve in piu'.

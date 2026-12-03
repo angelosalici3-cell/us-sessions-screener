@@ -18,6 +18,7 @@ permissions:
 jobs:
   backfill:
     runs-on: ubuntu-latest
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,12 +30,13 @@ jobs:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: |
-          python scripts/alpaca_sessions.py "$(paste -sd, tickers.txt)" "${{ inputs.start }}" "${{ inputs.end }}" /tmp/alpaca.csv
+          python scripts/get_universe.py tickers.txt tickers_universe.txt
+          python scripts/alpaca_sessions.py "$(paste -sd, tickers_universe.txt)" "${{ inputs.start }}" "${{ inputs.end }}" /tmp/alpaca.csv
           python scripts/merge_csv.py docs/data/sessions.csv /tmp/alpaca.csv
       - name: Commit
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add docs/data/sessions.csv
+          git add docs/data/sessions.csv tickers_universe.txt
           git diff --cached --quiet || git commit -m "Backfill Alpaca ${{ inputs.start }} -> ${{ inputs.end }}"
           git push

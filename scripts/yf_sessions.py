@@ -13,6 +13,7 @@ Uso:
 """
 import os
 import sys
+import time
 
 import pandas as pd
 import yfinance as yf
@@ -55,12 +56,17 @@ def main():
 
     frames = []
     for sym in symbols:
-        try:
-            raw = yf.download(sym, period="60d", interval="5m", prepost=True,
-                              auto_adjust=False, progress=False, threads=False)
-        except Exception as e:  # rete, simbolo errato, blocchi di Yahoo
-            print(f"{sym}: errore {e}")
-            continue
+        raw = pd.DataFrame()
+        for attempt in range(3):  # Yahoo ogni tanto rifiuta: riprova con pausa crescente
+            try:
+                raw = yf.download(sym.replace(".", "-"), period="60d", interval="5m",
+                                  prepost=True, auto_adjust=False, progress=False, threads=False)
+            except Exception as e:  # rete, simbolo errato, blocchi di Yahoo
+                print(f"{sym}: errore {e}")
+            if not raw.empty:
+                break
+            time.sleep(2 * (attempt + 1))
+        time.sleep(0.3)
         if isinstance(raw.columns, pd.MultiIndex):  # versioni recenti di yfinance
             raw.columns = raw.columns.get_level_values(0)
         res = aggregate(raw, sym)

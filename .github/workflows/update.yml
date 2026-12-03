@@ -11,6 +11,7 @@ permissions:
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,12 +20,13 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Scarica da Yahoo e unisci allo storico
         run: |
-          python scripts/yf_sessions.py "$(paste -sd, tickers.txt)" /tmp/yahoo.csv
+          python scripts/get_universe.py tickers.txt tickers_universe.txt
+          python scripts/yf_sessions.py "$(paste -sd, tickers_universe.txt)" /tmp/yahoo.csv
           python scripts/merge_csv.py docs/data/sessions.csv /tmp/yahoo.csv
       - name: Commit
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add docs/data/sessions.csv
+          git add docs/data/sessions.csv tickers_universe.txt
           git diff --cached --quiet || git commit -m "Aggiorna sessions.csv"
           git push
