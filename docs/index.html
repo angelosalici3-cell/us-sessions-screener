@@ -603,8 +603,10 @@ async function callGemini(contents, useSearch){
   const parts=(j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[];
   const text=parts.filter(p=>p.text&&!p.thought).map(p=>p.text).join("\n");
   if(!text) throw new Error("Risposta vuota"+(j.promptFeedback?": "+JSON.stringify(j.promptFeedback):"")+(j.candidates&&j.candidates[0]&&j.candidates[0].finishReason?" ("+j.candidates[0].finishReason+")":""));
+  const u=j.usageMetadata||{}; lastUsage=u.totalTokenCount?`Token usati in questa chiamata: ${u.promptTokenCount||"?"} in ingresso + ${(u.totalTokenCount-(u.promptTokenCount||0))} in uscita (totale ${u.totalTokenCount})`:"";
   return text;
 }
+let lastUsage="";
 async function ask(kind){
   if(!cur) return;
   const out=$("ai"); const q=$("q").value.trim();
@@ -627,7 +629,7 @@ async function ask(kind){
     try{ text=await callGemini(chat.contents,wantSearch); }
     catch(e){ if(wantSearch&&e.status===400) text=await callGemini(chat.contents,false); else throw e; }
     chat.contents.push({role:"model",parts:[{text}]});
-    out.innerHTML=(kind==="entry"?"":"<div style='color:var(--mut);margin-bottom:6px'>Domanda: "+(q||"").replace(/</g,"&lt;")+"</div>")+md(text);
+    out.innerHTML=(kind==="entry"?"":"<div style='color:var(--mut);margin-bottom:6px'>Domanda: "+(q||"").replace(/</g,"&lt;")+"</div>")+md(text)+(lastUsage?"<div class='note'>"+lastUsage+"</div>":"");
   }catch(e){
     chat.contents.pop();
     out.innerHTML="<span class='neg'>Errore: "+String(e.message).replace(/</g,"&lt;")+"</span>";
@@ -635,7 +637,6 @@ async function ask(kind){
 }
 $("btnEntry").onclick=()=>{ $("panel").scrollIntoView({behavior:"smooth",block:"start"}); ask("entry"); };
 $("btnAsk").onclick=()=>ask("q");
-$("q").addEventListener("keydown",e=>{ if(e.key==="Enter") ask("q"); });
 $("btnCfg").onclick=()=>{ $("gKey").value=cfgGet("gk",""); $("gModel").value=cfgGet("gm","gemini-3.5-flash"); $("gSearch").checked=cfgGet("gs","0")==="1"; $("cfg").hidden=false; };
 $("cfgCancel").onclick=()=>{ $("cfg").hidden=true; $("gKey").value=""; };
 $("cfgSave").onclick=()=>{ cfgSet("gk",$("gKey").value.trim()); cfgSet("gm",$("gModel").value.trim()||"gemini-3.5-flash"); cfgSet("gs",$("gSearch").checked?"1":"0"); $("gKey").value=""; $("cfg").hidden=true; };
