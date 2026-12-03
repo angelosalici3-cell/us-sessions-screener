@@ -484,7 +484,14 @@ Regole:
 - Distingui i fatti dai dati dalle tue ipotesi.
 - Non dare istruzioni perentorie e non promettere rendimenti: presenta scenari, condizioni e rischi. Non sei un consulente finanziario.
 - Se l'azienda NON risulta finanziariamente solida dai dati, dillo chiaramente e spiega perche' l'ipotesi "forte calo su azienda solida" non e' soddisfatta.
-Per la richiesta di "analisi di ingresso" usa queste sezioni (titoli ##): 1) Cosa e' successo nel giorno analizzato; 2) Solidita' finanziaria (dai dati); 3) Cosa dicono le ricorrenze storiche; 4) Ipotesi di ingresso (eventuale scaglionamento, livelli di riferimento tratti dai prezzi forniti, condizioni che la invaliderebbero, orizzonte); 5) Rischi e cosa non sappiamo (notizie, utili, macro non presenti nei dati); 6) Sintesi prudente in 2 righe. Massimo circa 400 parole.`;
+Per la richiesta di "analisi di ingresso" rispondi con un testo discorsivo diviso in queste sezioni (titoli ##):
+1) Cosa e' successo nel giorno analizzato;
+2) Solidita' finanziaria (dai dati; se non e' solida dillo e fermati sulle conclusioni operative);
+3) Ricorrenze di crescita e decrescita: giorni della settimana, serie di ribassi consecutivi, comportamento dopo le grandi perdite e dopo i gap in premarket, sempre con percentuali e numerosita';
+4) Possibili giorni e condizioni di ingresso: indica in quali giorni della settimana o dopo quali condizioni (es. dopo N ribassi, dopo un gap down) storicamente il rimbalzo e' stato piu' frequente, come ipotesi e non come certezza; aggiungi eventuale scaglionamento, livelli di riferimento tratti dai prezzi forniti e condizioni che invaliderebbero l'ipotesi;
+5) Rischi e limiti (campione piccolo, notizie/utili/macro non presenti nei dati);
+6) Sintesi prudente in 2-3 righe.
+Massimo circa 500 parole.`;
 
 function fmtM(v){ if(v==null||isNaN(v)) return "n/d"; const a=Math.abs(v); return (v<0?"-":"")+(a>=1e12?(a/1e12).toFixed(2)+" tn":a>=1e9?(a/1e9).toFixed(2)+" mld":a>=1e6?(a/1e6).toFixed(0)+" mln":a.toFixed(0))+" $"; }
 function health(sym){
@@ -573,10 +580,30 @@ function buildContext(sym){
   if(last) L.push(`CONTESTO PREZZO: ultima chiusura regular ${last.c.toFixed(2)}; massimo regular nel periodo ${hi.toFixed(2)} (${((last.c/hi-1)*100).toFixed(1)}% dall'ultima chiusura); minimo ${lo.toFixed(2)}.`);
   L.push(`ULTIME 15 SESSIONI REGULAR: `+days.slice(-15).filter(d=>d.regular).map(d=>`${d.date.slice(5)} ${d.regular.c.toFixed(2)} (${fmtP(d.m.cc)})`).join("; "));
   L.push(`RICORRENZE sulle grandi perdite (misura: ${mname}, soglia ${(st.thr*100).toFixed(1)}%): ${st.n} eventi. Dopo l'evento, rispetto alla chiusura regular del giorno: +1g mediana ${f1(st.r1.med)} (positivi ${f1(st.r1.pos)}); +5g mediana ${f1(st.r5.med)} (positivi ${f1(st.r5.pos)}); +20g mediana ${f1(st.r20.med)} (positivi ${f1(st.r20.pos)}). Ulteriore minimo entro 20g, mediana ${f1(st.dd.med)}. Tornato almeno alla chiusura precedente entro 60 sedute: ${st.recRate==null?"n/d":f1(st.recRate)+" su "+st.recN+" eventi valutabili"}${st.recMed?" (mediana "+st.recMed+" sedute)":""}. Eventi a grappolo (entro 10 sedute dal precedente): ${st.cluster}. Distanza media tra eventi: ${st.avgGap==null?"n/d":st.avgGap.toFixed(0)+" sedute"}.`);
+  L.push("STATISTICHE DI RICORRENZA (tutti i giorni disponibili):\n"+seasonality(sym));
   L.push(`ELENCO EVENTI (più recenti per primi; r1/r5/r20 = rendimenti successivi, dd = minimo entro 20g, rec = sedute per recuperare la chiusura precedente): `+st.ev.slice().reverse().slice(0,25).map(e=>`${e.date}: ${fmtP(e.v)}, gap pre ${fmtP(e.gap)}, AH ${fmtP(e.ah)}, vol ${e.vrel?e.vrel.toFixed(1)+"x":"n/d"}, r1 ${fmtP(e.r1)}, r5 ${fmtP(e.r5)}, r20 ${fmtP(e.r20)}, dd ${fmtP(e.dd)}, rec ${e.rec||(e.enough60?"no":"in corso")}`).join(" | "));
   return L.join("\n");
 }
 
+function seasonality(sym){
+  const days=DATA[sym].days, wd=["dom","lun","mar","mer","gio","ven","sab"], W={}, M={};
+  days.forEach(d=>{ const v=d.m.cc; if(v==null) return; const w=new Date(d.date+"T12:00:00").getDay(), mo=+d.date.slice(5,7);
+    (W[w]=W[w]||[]).push(v); (M[mo]=M[mo]||[]).push(v); });
+  const row=a=>`n=${a.length}, media ${f1(mean(a))}, positivi ${f1(pct(a,x=>x>0))}`;
+  const lines=[];
+  lines.push("PER GIORNO DELLA SETTIMANA (chiusura/chiusura): "+[1,2,3,4,5].filter(k=>W[k]).map(k=>wd[k]+" "+row(W[k])).join(" | "));
+  const months=Object.keys(M).filter(k=>M[k].length>=10);
+  lines.push(days.length>=200? "PER MESE: "+months.map(k=>k+" "+row(M[k])).join(" | ") : "PER MESE: periodo troppo breve per un'analisi stagionale affidabile.");
+  // serie di ribassi consecutivi: rendimento del giorno successivo
+  const cc=days.map(d=>d.m.cc), out=[];
+  for(const K of [2,3,4]){ const nxt=[]; for(let i=K-1;i<cc.length-1;i++){ let ok=true; for(let k=0;k<K;k++) if(cc[i-k]==null||cc[i-k]>=0){ok=false;break;} if(ok&&cc[i+1]!=null) nxt.push(cc[i+1]); }
+    out.push(`dopo ${K}+ ribassi consecutivi: giorno dopo ${nxt.length?row(nxt):"nessun caso"}`); }
+  lines.push("SERIE DI RIBASSI: "+out.join(" | "));
+  // gap down in premarket -> comportamento della regular
+  const gd=days.filter(d=>d.m.gap!=null&&d.m.gap<=-0.03&&d.regular);
+  lines.push("GAP DOWN PREMARKET ≤ -3%: "+(gd.length? `n=${gd.length}; regular apertura→chiusura media ${f1(mean(gd.map(d=>d.m.oc)))}, positivi ${f1(pct(gd.map(d=>d.m.oc),x=>x>0))}; chiusura vs chiusura precedente media ${f1(mean(gd.map(d=>d.m.cc)))}` : "nessun caso"));
+  return lines.join("\n");
+}
 function md(t){
   const esc=t.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
   const lines=esc.split("\n"); let out="", inList=false;
@@ -613,7 +640,7 @@ async function ask(kind){
   let userText;
   if(kind==="entry"){
     chat={sym:cur,contents:[]};
-    userText=buildContext(cur)+`\n\nRICHIESTA: analisi di ingresso sul giorno ${selDate}. Valuta se l'ipotesi "forte perdita su azienda finanziariamente solida" e' soddisfatta e, solo in tal caso, descrivi un'ipotesi di ingresso con scenari e rischi.`;
+    userText=buildContext(cur)+`\n\nRICHIESTA: analisi di ingresso sul giorno ${selDate}. Valuta se l'ipotesi "forte perdita su azienda finanziariamente solida" e' soddisfatta. Descrivi le ricorrenze di crescita e decrescita e, se l'ipotesi e' soddisfatta, i possibili giorni/condizioni di ingresso con scenari e rischi.`;
   } else {
     if(!q) return;
     if(chat.sym!==cur||!chat.contents.length){ chat={sym:cur,contents:[]}; userText=buildContext(cur)+"\n\nDOMANDA: "+q; }
