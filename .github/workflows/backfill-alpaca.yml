@@ -1,0 +1,40 @@
+name: Storico lungo (Alpaca)
+
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "Data iniziale (YYYY-MM-DD)"
+        required: true
+        default: "2023-01-01"
+      end:
+        description: "Data finale (YYYY-MM-DD)"
+        required: true
+        default: "2025-12-31"
+
+permissions:
+  contents: write
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Scarica da Alpaca (SIP) e unisci allo storico
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: |
+          python scripts/alpaca_sessions.py "$(paste -sd, tickers.txt)" "${{ inputs.start }}" "${{ inputs.end }}" /tmp/alpaca.csv
+          python scripts/merge_csv.py docs/data/sessions.csv /tmp/alpaca.csv
+      - name: Commit
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add docs/data/sessions.csv
+          git diff --cached --quiet || git commit -m "Backfill Alpaca ${{ inputs.start }} -> ${{ inputs.end }}"
+          git push

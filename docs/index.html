@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sessioni USA – Premarket / Regular / After-hours</title>
+<style>
+  :root{
+    --bg:#0e1116; --panel:#161b22; --panel2:#1c232c; --line:#2a323d; --text:#e6edf3; --mut:#8b97a5;
+    --up:#3fb950; --down:#f85149; --acc:#58a6ff; --warn:#d29922;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;flex-direction:column}
+  header{padding:10px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  header h1{font-size:16px;margin:0;font-weight:600}
+  header .sub{color:var(--mut);font-size:12px}
+  .btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer;font:inherit}
+  .btn:hover{border-color:var(--acc)}
+  .btn.primary{background:#1f6feb;border-color:#1f6feb}
+  main{flex:1;min-height:0;display:grid;grid-template-columns:320px 1fr}
+  aside{border-right:1px solid var(--line);background:var(--panel);overflow:auto;display:flex;flex-direction:column;min-height:0}
+  .sec{padding:12px 14px;border-bottom:1px solid var(--line)}
+  .sec h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:0 0 8px;font-weight:600}
+  label{display:block;font-size:12px;color:var(--mut);margin:8px 0 3px}
+  input,select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit}
+  input[type=checkbox]{width:auto}
+  .row{display:flex;gap:8px}.row>*{flex:1}
+  .list{flex:1;min-height:120px;overflow:auto}
+  .item{display:flex;justify-content:space-between;align-items:baseline;padding:7px 14px;border-bottom:1px solid var(--line);cursor:pointer}
+  .item:hover{background:var(--panel2)}
+  .item.sel{background:#1f6feb33;box-shadow:inset 3px 0 var(--acc)}
+  .item b{font-weight:600}
+  .item small{color:var(--mut)}
+  .neg{color:var(--down)} .pos{color:var(--up)}
+  section.view{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:auto}
+  .toolbar{display:flex;gap:10px;align-items:center;padding:10px 16px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+  .toolbar .sym{font-size:20px;font-weight:700;margin-right:6px}
+  .toolbar select{width:auto}
+  .toolbar label{display:inline-flex;align-items:center;gap:6px;margin:0}
+  .chartwrap{position:relative;height:430px;flex:none;border-bottom:1px solid var(--line)}
+  canvas{width:100%;height:100%;display:block}
+  #tip{position:absolute;pointer-events:none;background:#0b0f14ee;border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:12px;display:none;white-space:nowrap;z-index:5}
+  .legend{display:flex;gap:14px;padding:6px 16px;color:var(--mut);font-size:12px;flex-wrap:wrap}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  .scroll{padding:0 16px 8px}
+  .scroll input{padding:0}
+  .tablewrap{padding:0 16px 24px;overflow:auto}
+  table{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:tabular-nums}
+  th,td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+  th{position:sticky;top:0;background:var(--panel);color:var(--mut);font-weight:600;cursor:default}
+  th:first-child,td:first-child{text-align:left}
+  tr.hit td{background:#f851491a}
+  tr.cur td{outline:1px solid var(--acc)}
+  tbody tr{cursor:pointer}
+  tbody tr:hover td{background:var(--panel2)}
+  .empty{margin:60px auto;max-width:560px;text-align:center;color:var(--mut)}
+  .empty h2{color:var(--text)}
+  .empty code{background:var(--panel2);padding:2px 6px;border-radius:4px;color:var(--text)}
+  .drop{outline:2px dashed var(--acc);outline-offset:-8px}
+  @media (max-width:860px){ main{grid-template-columns:1fr} aside{max-height:46vh;border-right:0;border-bottom:1px solid var(--line)} .chartwrap{height:340px} }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sessioni USA: premarket · regular · after-hours</h1>
+  <span class="sub" id="status">Nessun dato caricato</span>
+  <span style="flex:1"></span>
+  <button class="btn primary" id="btnLoad">Carica CSV</button>
+  <button class="btn" id="btnDemo" title="Dati sintetici generati a caso, solo per provare l'interfaccia">Dati demo</button>
+  <input type="file" id="file" accept=".csv,text/csv" multiple hidden>
+</header>
+
+<main>
+  <aside>
+    <div class="sec">
+      <h2>Filtro perdite</h2>
+      <label for="metric">Misura della perdita</label>
+      <select id="metric">
+        <option value="cc">Chiusura vs chiusura precedente</option>
+        <option value="oc">Regular: apertura → chiusura</option>
+        <option value="gap">Premarket vs chiusura precedente</option>
+        <option value="ah">After-hours vs chiusura regular</option>
+        <option value="tot">Giornata intera (ultima barra vs chiusura prec.)</option>
+        <option value="low">Minimo giornaliero vs chiusura precedente</option>
+      </select>
+      <div class="row">
+        <div><label for="thr">Perdita almeno (%)</label><input id="thr" type="number" step="0.5" min="0" value="8"></div>
+        <div><label for="minDays">N. giorni minimo</label><input id="minDays" type="number" min="1" value="1"></div>
+      </div>
+      <div class="row">
+        <div><label for="dFrom">Dal</label><input id="dFrom" type="date"></div>
+        <div><label for="dTo">Al</label><input id="dTo" type="date"></div>
+      </div>
+      <div class="row">
+        <div><label for="minVol">Vol. regular min.</label><input id="minVol" type="number" min="0" step="100000" value="0"></div>
+        <div><label for="minPx">Prezzo min. ($)</label><input id="minPx" type="number" min="0" step="1" value="0"></div>
+      </div>
+      <label for="search">Cerca ticker</label>
+      <input id="search" placeholder="es. AAPL" autocomplete="off">
+      <label for="sort">Ordina risultati per</label>
+      <select id="sort">
+        <option value="worst">Perdita peggiore</option>
+        <option value="count">N. giorni con perdita</option>
+        <option value="recent">Data più recente</option>
+        <option value="sym">Ticker A→Z</option>
+      </select>
+    </div>
+    <div class="sec" style="border-bottom:0;padding-bottom:4px"><h2 id="listTitle">Titoli</h2></div>
+    <div class="list" id="list"></div>
+  </aside>
+
+  <section class="view" id="view">
+    <div class="empty" id="empty">
+      <h2>Carica i tuoi dati</h2>
+      <p>Genera il CSV con lo script <code>us_sessions_daily.py</code> e caricalo qui con <b>Carica CSV</b> (o trascinalo nella pagina). I dati restano nel tuo browser, non vengono inviati da nessuna parte.</p>
+      <p>Colonne attese: <code>symbol,date,session,open,high,low,close,volume</code> con <code>session</code> = premarket / regular / afterhours.</p>
+      <p>Per provare l'interfaccia puoi usare <b>Dati demo</b> (dati sintetici casuali).</p>
+    </div>
+    <div id="content" hidden>
+      <div class="toolbar">
+        <span class="sym" id="curSym"></span>
+        <span id="curInfo" class="sub" style="color:var(--mut)"></span>
+        <span style="flex:1"></span>
+        <label>Giorni visibili
+          <select id="win"><option>20</option><option selected>40</option><option>80</option><option>160</option><option>320</option></select>
+        </label>
+        <label><input type="checkbox" id="logVol"> Volumi in scala log</label>
+        <button class="btn" id="prev" title="Titolo precedente">◀</button>
+        <button class="btn" id="next" title="Titolo successivo">▶</button>
+      </div>
+      <div class="chartwrap"><canvas id="cv"></canvas><div id="tip"></div></div>
+      <div class="scroll"><input type="range" id="pos" min="0" max="0" value="0"></div>
+      <div class="legend">
+        <span><span class="dot" style="background:var(--up);opacity:.5"></span>Premarket / After-hours (trasparenti)</span>
+        <span><span class="dot" style="background:var(--up)"></span>Regular (pieno)</span>
+        <span><span class="dot" style="background:#f8514933;border:1px solid var(--down)"></span>Giorno che soddisfa il filtro</span>
+        <span>Tasti ← → per cambiare titolo</span>
+      </div>
+      <div class="tablewrap">
+        <table id="tbl">
+          <thead><tr>
+            <th>Data</th>
+            <th>Pre O</th><th>Pre H</th><th>Pre L</th><th>Pre C</th><th>Pre Vol</th>
+            <th>Reg O</th><th>Reg H</th><th>Reg L</th><th>Reg C</th><th>Reg Vol</th>
+            <th>AH O</th><th>AH H</th><th>AH L</th><th>AH C</th><th>AH Vol</th>
+            <th>C/C %</th><th>O→C %</th><th>Gap pre %</th><th>AH %</th><th>Giorno %</th><th>Min %</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const SESS = ["premarket","regular","afterhours"];
+const SLABEL = {premarket:"Premarket", regular:"Regular", afterhours:"After-hours"};
+const $ = id => document.getElementById(id);
+const fmtN = (v,d=2)=> v==null||isNaN(v)?"–":v.toLocaleString("it-IT",{minimumFractionDigits:d,maximumFractionDigits:d});
+const fmtV = v => v==null?"–":(v>=1e6?(v/1e6).toFixed(2)+"M":v>=1e3?(v/1e3).toFixed(1)+"k":String(Math.round(v)));
+const fmtP = v => v==null?"–":(v>0?"+":"")+(v*100).toFixed(2)+"%";
+const cls = v => v==null?"":v<0?"neg":v>0?"pos":"";
+
+// data: symbol -> {days:[{date, premarket, regular, afterhours, m:{...}}]}
+let DATA = {};
+let results = [];       // [{sym, hits:[idx], worst, worstDate, lastHit}]
+let cur = null;         // current symbol
+let hitSet = new Set(); // indices of matching days for the current symbol
+
+/* ---------- CSV ---------- */
+function parseCSV(text){
+  const lines = text.split(/\r?\n/).filter(l=>l.trim());
+  if(!lines.length) return [];
+  const head = lines[0].split(",").map(s=>s.trim().toLowerCase());
+  const ix = n => head.indexOf(n);
+  const need = ["symbol","date","session","open","high","low","close","volume"];
+  const miss = need.filter(n=>ix(n)<0);
+  if(miss.length) throw new Error("Colonne mancanti: "+miss.join(", "));
+  const out = [];
+  for(let i=1;i<lines.length;i++){
+    const c = lines[i].split(",");
+    out.push({sym:c[ix("symbol")].trim().toUpperCase(), date:c[ix("date")].trim(), session:c[ix("session")].trim().toLowerCase(),
+      o:+c[ix("open")], h:+c[ix("high")], l:+c[ix("low")], c:+c[ix("close")], v:+c[ix("volume")]});
+  }
+  return out;
+}
+function ingest(rows){
+  const tmp = {};
+  for(const r of rows){
+    if(!SESS.includes(r.session) || !(r.o>0)) continue;
+    const s = tmp[r.sym] || (tmp[r.sym] = {});
+    const d = s[r.date] || (s[r.date] = {date:r.date});
+    d[r.session] = {o:r.o,h:r.h,l:r.l,c:r.c,v:r.v};
+  }
+  for(const sym in tmp){
+    const days = Object.values(tmp[sym]).sort((a,b)=>a.date<b.date?-1:1);
+    let prev = null;
+    for(const d of days){
+      const last = d.afterhours||d.regular||d.premarket;
+      const lows = SESS.map(k=>d[k]&&d[k].l).filter(x=>x>0);
+      const m = {};
+      m.oc  = d.regular ? d.regular.c/d.regular.o-1 : null;
+      m.cc  = d.regular && prev ? d.regular.c/prev-1 : null;
+      m.gap = d.premarket && prev ? d.premarket.c/prev-1 : null;
+      m.ah  = d.afterhours && d.regular ? d.afterhours.c/d.regular.c-1 : null;
+      m.tot = prev && last ? last.c/prev-1 : null;
+      m.low = prev && lows.length ? Math.min(...lows)/prev-1 : null;
+      d.m = m;
+      if(d.regular) prev = d.regular.c;
+    }
+    DATA[sym] = {days};
+  }
+}
+
+/* ---------- screener ---------- */
+function runFilter(){
+  const metric=$("metric").value, thr=-Math.abs(+$("thr").value||0)/100, minDays=+$("minDays").value||1;
+  const from=$("dFrom").value, to=$("dTo").value, minVol=+$("minVol").value||0, minPx=+$("minPx").value||0;
+  const q=$("search").value.trim().toUpperCase();
+  results=[];
+  for(const sym in DATA){
+    if(q && !sym.includes(q)) continue;
+    const days=DATA[sym].days, hits=[]; let worst=0, worstDate="";
+    days.forEach((d,i)=>{
+      if(from && d.date<from) return; if(to && d.date>to) return;
+      const v=d.m[metric]; if(v==null||v>thr) return;
+      if(minVol && !(d.regular && d.regular.v>=minVol)) return;
+      if(minPx && !(d.regular && d.regular.c>=minPx)) return;
+      hits.push(i); if(v<worst){worst=v;worstDate=d.date;}
+    });
+    if(hits.length>=minDays) results.push({sym,hits,worst,worstDate,lastHit:days[hits[hits.length-1]].date});
+  }
+  const s=$("sort").value;
+  results.sort((a,b)=> s==="count"? b.hits.length-a.hits.length : s==="recent"? (a.lastHit<b.lastHit?1:-1) : s==="sym"? (a.sym<b.sym?-1:1) : a.worst-b.worst);
+  renderList();
+  if(cur && !results.find(r=>r.sym===cur)) { /* keep showing it, just no hits */ }
+  updateHits(); draw(); renderTable();
+}
+function renderList(){
+  const el=$("list"); el.innerHTML="";
+  $("listTitle").textContent = results.length+" titoli su "+Object.keys(DATA).length;
+  const frag=document.createDocumentFragment();
+  for(const r of results.slice(0,500)){
+    const it=document.createElement("div"); it.className="item"+(r.sym===cur?" sel":""); it.dataset.sym=r.sym;
+    it.innerHTML=`<span><b>${r.sym}</b> <small>${r.hits.length} gg</small></span><span class="neg">${fmtP(r.worst)} <small>${r.worstDate}</small></span>`;
+    it.onclick=()=>select(r.sym, r.worstDate);
+    frag.appendChild(it);
+  }
+  el.appendChild(frag);
+}
+function updateHits(){
+  const r=results.find(x=>x.sym===cur); hitSet=new Set(r?r.hits:[]);
+}
+
+/* ---------- selection ---------- */
+function select(sym, centerDate){
+  cur=sym; const days=DATA[sym].days;
+  $("empty").hidden=true; $("content").hidden=false;
+  $("curSym").textContent=sym;
+  $("curInfo").textContent=days.length+" giorni · "+days[0].date+" → "+days[days.length-1].date;
+  updateHits();
+  const n=+$("win").value;
+  let end=days.length;
+  if(centerDate){ const i=days.findIndex(d=>d.date===centerDate); if(i>=0) end=Math.min(days.length,Math.max(n,i+Math.ceil(n/2))); }
+  setEnd(end);
+  document.querySelectorAll(".item").forEach(e=>e.classList.toggle("sel",e.dataset.sym===sym));
+  const selEl=document.querySelector(".item.sel"); if(selEl) selEl.scrollIntoView({block:"nearest"});
+  renderTable(centerDate);
+}
+function step(dir){
+  if(!results.length) return;
+  let i=results.findIndex(r=>r.sym===cur); i=(i+dir+results.length)%results.length;
+  select(results[i].sym, results[i].worstDate);
+}
+
+/* ---------- chart ---------- */
+let endIdx=0, hitBoxes=[];
+function setEnd(e){
+  const days=DATA[cur].days, n=Math.min(+$("win").value, days.length);
+  endIdx=Math.max(n,Math.min(days.length,e));
+  const pos=$("pos"); pos.min=n; pos.max=days.length; pos.value=endIdx;
+  draw();
+}
+function draw(){
+  const cv=$("cv"); if(!cur||!cv.offsetWidth) return;
+  const dpr=window.devicePixelRatio||1, W=cv.clientWidth, H=cv.clientHeight;
+  cv.width=W*dpr; cv.height=H*dpr;
+  const g=cv.getContext("2d"); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,W,H);
+  const days=DATA[cur].days, n=Math.min(+$("win").value,days.length), start=Math.max(0,endIdx-n), vis=days.slice(start,endIdx);
+  const padL=58,padR=10,padT=10,padB=22, gap=14;
+  const plotW=W-padL-padR, totH=H-padT-padB, hP=Math.round(totH*.7), hV=totH-hP-gap;
+  const slotW=plotW/(vis.length*3), bw=Math.max(1,slotW*.62);
+  let lo=Infinity, hi=-Infinity, vmax=0, vmin=Infinity;
+  for(const d of vis) for(const k of SESS){const b=d[k]; if(!b) continue; lo=Math.min(lo,b.l); hi=Math.max(hi,b.h); vmax=Math.max(vmax,b.v); if(b.v>0) vmin=Math.min(vmin,b.v);}
+  if(!isFinite(lo)) return;
+  const pad=(hi-lo)*.04||hi*.01; lo-=pad; hi+=pad;
+  const Y=p=>padT+(hi-p)/(hi-lo)*hP;
+  const log=$("logVol").checked, vTop=padT+hP+gap;
+  const lmin=Math.log10(Math.max(1,vmin*0.5)), lmax=Math.log10(Math.max(2,vmax));
+  const VY=v=> log ? vTop+hV-(Math.log10(Math.max(1,v))-lmin)/(lmax-lmin||1)*hV : vTop+hV-v/(vmax||1)*hV;
+  g.font="11px system-ui"; g.textBaseline="middle";
+  // grid
+  g.strokeStyle="#222a33"; g.fillStyle="#8b97a5"; g.textAlign="right"; g.lineWidth=1;
+  for(let i=0;i<=5;i++){const p=lo+(hi-lo)*i/5, y=Math.round(Y(p))+.5; g.beginPath(); g.moveTo(padL,y); g.lineTo(W-padR,y); g.stroke(); g.fillText(fmtN(p),padL-6,y);}
+  // day bands, labels
+  const every=Math.max(1,Math.ceil(vis.length/10));
+  g.textAlign="center";
+  vis.forEach((d,i)=>{
+    const x0=padL+i*3*slotW;
+    if(i%2) { g.fillStyle="#ffffff05"; g.fillRect(x0,padT,3*slotW,hP+gap+hV); }
+    if(hitSet.has(start+i)){ g.fillStyle="#f8514926"; g.fillRect(x0,padT,3*slotW,hP+gap+hV); g.fillStyle="#f85149"; g.fillRect(x0,padT+hP+gap+hV+2,3*slotW,2); }
+    if(i%every===0){ g.fillStyle="#8b97a5"; g.fillText(d.date.slice(5),x0+1.5*slotW,H-9); }
+  });
+  hitBoxes=[];
+  vis.forEach((d,i)=>{
+    SESS.forEach((k,j)=>{
+      const b=d[k]; const cx=padL+(i*3+j+.5)*slotW; hitBoxes.push({x0:cx-slotW/2,x1:cx+slotW/2,d,k,idx:start+i});
+      if(!b) return;
+      const up=b.c>=b.o, col=up?"#3fb950":"#f85149", alpha=k==="regular"?1:.5;
+      g.globalAlpha=alpha; g.strokeStyle=col; g.fillStyle=col; g.lineWidth=1;
+      g.beginPath(); g.moveTo(Math.round(cx)+.5,Y(b.h)); g.lineTo(Math.round(cx)+.5,Y(b.l)); g.stroke();
+      const y1=Y(Math.max(b.o,b.c)), y2=Y(Math.min(b.o,b.c)); g.fillRect(cx-bw/2,y1,bw,Math.max(1,y2-y1));
+      if(k!=="regular"){ g.globalAlpha=1; g.strokeStyle=col; g.strokeRect(cx-bw/2+.5,y1+.5,bw-1,Math.max(1,y2-y1)-1); }
+      const vy=VY(b.v); g.globalAlpha=alpha; g.fillRect(cx-bw/2,vy,bw,vTop+hV-vy);
+      g.globalAlpha=1;
+    });
+  });
+  // volume axis
+  g.fillStyle="#8b97a5"; g.textAlign="right"; g.fillText(log?"vol (log)":fmtV(vmax),padL-6,vTop+6);
+  g.fillText(log?"":"0",padL-6,vTop+hV);
+}
+const tip=$("tip"), cv=$("cv");
+cv.addEventListener("mousemove",e=>{
+  const r=cv.getBoundingClientRect(), x=e.clientX-r.left;
+  const h=hitBoxes.find(b=>x>=b.x0&&x<b.x1);
+  if(!h){tip.style.display="none";return;}
+  const b=h.d[h.k], m=h.d.m;
+  let html=`<b>${cur}</b> ${h.d.date} · ${SLABEL[h.k]}<br>`;
+  html+= b ? `O ${fmtN(b.o)} &nbsp;H ${fmtN(b.h)} &nbsp;L ${fmtN(b.l)} &nbsp;C ${fmtN(b.c)}<br>Var. barra <span class="${cls(b.c/b.o-1)}">${fmtP(b.c/b.o-1)}</span> · Vol ${fmtV(b.v)}` : "nessun dato";
+  html+=`<br><span style="color:#8b97a5">C/C ${fmtP(m.cc)} · Gap pre ${fmtP(m.gap)} · AH ${fmtP(m.ah)}</span>`;
+  tip.innerHTML=html; tip.style.display="block";
+  const w=tip.offsetWidth; let left=x+14; if(left+w>r.width) left=x-w-14; tip.style.left=left+"px"; tip.style.top=Math.max(4,e.clientY-r.top-20)+"px";
+});
+cv.addEventListener("mouseleave",()=>tip.style.display="none");
+cv.addEventListener("wheel",e=>{e.preventDefault(); if(!cur) return; setEnd(endIdx+(e.deltaY>0?3:-3)); renderTable();},{passive:false});
+cv.addEventListener("click",e=>{
+  const r=cv.getBoundingClientRect(), x=e.clientX-r.left, h=hitBoxes.find(b=>x>=b.x0&&x<b.x1); if(h) highlightRow(h.d.date);
+});
+
+/* ---------- table ---------- */
+function renderTable(focusDate){
+  if(!cur) return;
+  const days=DATA[cur].days, tb=document.querySelector("#tbl tbody");
+  const parts=[];
+  for(let i=days.length-1;i>=0;i--){
+    const d=days[i], m=d.m;
+    const cells=k=>{const b=d[k]; return b? `<td>${fmtN(b.o)}</td><td>${fmtN(b.h)}</td><td>${fmtN(b.l)}</td><td>${fmtN(b.c)}</td><td>${fmtV(b.v)}</td>` : `<td>–</td><td>–</td><td>–</td><td>–</td><td>–</td>`;};
+    const p=v=>`<td class="${cls(v)}">${fmtP(v)}</td>`;
+    parts.push(`<tr data-date="${d.date}" class="${hitSet.has(i)?"hit":""}"><td>${d.date}</td>${cells("premarket")}${cells("regular")}${cells("afterhours")}${p(m.cc)}${p(m.oc)}${p(m.gap)}${p(m.ah)}${p(m.tot)}${p(m.low)}</tr>`);
+  }
+  tb.innerHTML=parts.join("");
+  tb.onclick=e=>{const tr=e.target.closest("tr"); if(!tr) return; const i=days.findIndex(d=>d.date===tr.dataset.date); setEnd(Math.min(days.length,i+Math.ceil(+$("win").value/2))); highlightRow(tr.dataset.date,true);};
+  if(focusDate) highlightRow(focusDate);
+}
+function highlightRow(date){
+  document.querySelectorAll("#tbl tr.cur").forEach(r=>r.classList.remove("cur"));
+  const tr=document.querySelector(`#tbl tr[data-date="${date}"]`); if(tr){tr.classList.add("cur");}
+}
+
+/* ---------- loading ---------- */
+function afterLoad(){
+  const syms=Object.keys(DATA), nDays=syms.reduce((a,s)=>a+DATA[s].days.length,0);
+  $("status").textContent=syms.length+" titoli · "+nDays.toLocaleString("it-IT")+" giorni";
+  const all=syms.flatMap(s=>DATA[s].days.map(d=>d.date)).sort();
+  if(all.length){ $("dFrom").min=$("dTo").min=all[0]; $("dFrom").max=$("dTo").max=all[all.length-1]; }
+  runFilter();
+  if(!cur && results.length) select(results[0].sym, results[0].worstDate);
+  else if(!cur && syms.length) select(syms[0]);
+}
+async function loadFiles(files){
+  try{
+    for(const f of files){ ingest(parseCSV(await f.text())); }
+    afterLoad();
+  }catch(err){ $("status").textContent="Errore: "+err.message; }
+}
+function demo(){
+  DATA={}; cur=null; const rows=[]; let seed=7; const rnd=()=>{seed=(seed*16807)%2147483647; return seed/2147483647;};
+  const gauss=()=>{let u=0;for(let i=0;i<6;i++)u+=rnd();return (u-3)/Math.sqrt(.5);};
+  const syms=["DEMOA","DEMOB","DEMOC","DEMOD","DEMOE","DEMOF"];
+  syms.forEach((s,si)=>{
+    let px=20+si*35; const d=new Date("2025-01-02");
+    for(let n=0;n<260;n++){
+      d.setDate(d.getDate()+1); if(d.getDay()===0||d.getDay()===6) continue;
+      const ds=d.toISOString().slice(0,10), vol0=2e6*(1+si);
+      const jump=rnd()<.04+si*.01 ? -(.06+rnd()*.18) : 0;
+      const gap=gauss()*.01+jump*.5, pc=px*(1+gap);
+      const bar=(o,sig,v)=>{const c=o*(1+gauss()*sig); const h=Math.max(o,c)*(1+rnd()*sig), l=Math.min(o,c)*(1-rnd()*sig); return {o,h,l,c,v:Math.round(v*(.5+rnd()))};};
+      const pre=bar(px,.006,vol0*.06);  pre.c=pc; pre.h=Math.max(pre.h,pc); pre.l=Math.min(pre.l,pc);
+      const reg=bar(pc,.012,vol0); reg.c=pc*(1+gauss()*.015+jump*.5); reg.h=Math.max(reg.h,reg.c,reg.o); reg.l=Math.min(reg.l,reg.c,reg.o);
+      const aft=bar(reg.c,.005,vol0*.04);
+      px=aft.c;
+      for(const [k,b] of [["premarket",pre],["regular",reg],["afterhours",aft]]) rows.push({sym:s,date:ds,session:k,o:b.o,h:b.h,l:b.l,c:b.c,v:b.v});
+    }
+  });
+  ingest(rows); afterLoad(); $("status").textContent+=" · DATI DEMO SINTETICI";
+}
+
+/* ---------- events ---------- */
+$("btnLoad").onclick=()=>$("file").click();
+$("file").onchange=e=>{ if(e.target.files.length) loadFiles([...e.target.files]); e.target.value=""; };
+$("btnDemo").onclick=demo;
+["metric","thr","minDays","dFrom","dTo","minVol","minPx","search","sort"].forEach(id=>$(id).addEventListener("input",()=>{ if(Object.keys(DATA).length) runFilter(); }));
+$("win").onchange=()=>{ if(cur) setEnd(endIdx); renderTable(); };
+$("logVol").onchange=draw;
+$("pos").oninput=e=>{ setEnd(+e.target.value); };
+$("prev").onclick=()=>step(-1); $("next").onclick=()=>step(1);
+document.addEventListener("keydown",e=>{
+  if(/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)&&document.activeElement.type!=="range") return;
+  if(e.key==="ArrowRight") step(1); else if(e.key==="ArrowLeft") step(-1);
+});
+window.addEventListener("resize",draw);
+// su GitHub Pages carica da solo l'ultimo CSV aggiornato dal workflow
+fetch("data/sessions.csv",{cache:"no-cache"}).then(r=>r.ok?r.text():null).then(t=>{
+  if(t && t.trim().split("\n").length>1){ ingest(parseCSV(t)); afterLoad(); $("status").textContent+=" · da data/sessions.csv"; }
+}).catch(()=>{});
+["dragenter","dragover"].forEach(ev=>document.addEventListener(ev,e=>{e.preventDefault(); document.body.classList.add("drop");}));
+["dragleave","drop"].forEach(ev=>document.addEventListener(ev,e=>{e.preventDefault(); document.body.classList.remove("drop");}));
+document.addEventListener("drop",e=>{ if(e.dataTransfer.files.length) loadFiles([...e.dataTransfer.files]); });
+</script>
+</body>
+</html>
